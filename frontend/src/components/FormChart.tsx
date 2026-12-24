@@ -66,7 +66,6 @@ const FormChart: React.FC<FormChartProps> = ({ showProvisional = false }) => {
             // Calculate form percentage correctly
             const wins = last5Results.filter((r) => r === "W").length;
             const draws = last5Results.filter((r) => r === "D").length;
-            const losses = last5Results.filter((r) => r === "L").length;
 
             // Form calculation: Wins = 20 points, Draws = 10 points, Loss = 0 points
             // Maximum possible = 100 points (5 wins)

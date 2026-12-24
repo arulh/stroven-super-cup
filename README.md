@@ -37,6 +37,7 @@ Anyone can read the data. Recording a match requires a request signed by a regis
 ├── frontend/                 React dashboard
 │   ├── public/player-images/ Player photos
 │   └── src/data/playerData.json  Player profiles
+├── scripts/register_key.py   Registers, lists and revokes admin keys
 ├── docker-compose.yml        Runs the backend
 └── recompute_elo_ratings.py  Rebuilds all ratings from match history
 ```
@@ -73,7 +74,7 @@ curl http://localhost:8000/health
 
 ```sh
 cd frontend
-npm install
+npm ci
 npm start
 ```
 
@@ -87,45 +88,28 @@ Each admin device has its own Ed25519 signing key. The private key is generated 
 
 This needs HTTPS or `localhost`, and Chrome 137+, Safari 17+ or Firefox 130+. The key only works on the address where it was created, so enroll again after moving from `localhost` to a real domain.
 
-> **Known issue:** the page currently shows a "Cannot set properties of null" style error after generating a key. The key is still saved. Copy the key ID and public key shown on the page; if the Copy buttons don't respond, select the text by hand.
-
-**2. Register the public key.** On the server, from the repository root, replace the three values on the first line and run:
+**2. Register the public key.** The enroll page shows a ready-made command. Run it on the server, from the repository root (Python 3 is required, but no packages):
 
 ```sh
-docker compose exec -T app python - "KEY_ID" "PUBLIC_KEY" "Device label" <<'PY'
-import os, sqlite3, sys
-key_id, public_key, label = sys.argv[1:]
-db = sqlite3.connect(os.getenv("DB_PATH", "/data/data.sqlite"))
-db.execute(
-    "INSERT INTO api_keys (key_id, label, public_key_b64, can_write, created_at) "
-    "VALUES (?, ?, ?, 1, datetime('now'))",
-    (key_id, label, public_key),
-)
-db.commit()
-print("registered", key_id)
-PY
+sudo python3 scripts/register_key.py --key-id KEY_ID --pubkey PUBLIC_KEY --label "Device label"
 ```
+
+`sudo` is needed on Linux because the container creates the database as root.
 
 It takes effect immediately, with no restart.
 
 **3. Record a match.** Open `/add-match` on the same device and browser, and submit a result. Player handles are converted to lowercase, and a player is created the first time their handle is used, so check the spelling.
 
-### Revoke a key
+### List or revoke keys
 
-If a device is lost or an admin steps down, run this with their key ID:
+If a device is lost or an admin steps down, revoke their key:
 
 ```sh
-docker compose exec -T app python - "KEY_ID" <<'PY'
-import os, sqlite3, sys
-db = sqlite3.connect(os.getenv("DB_PATH", "/data/data.sqlite"))
-cur = db.execute(
-    "UPDATE api_keys SET can_write = 0, revoked_at = datetime('now') WHERE key_id = ?",
-    (sys.argv[1],),
-)
-db.commit()
-print("keys revoked:", cur.rowcount)
-PY
+python3 scripts/register_key.py --list
+sudo python3 scripts/register_key.py --revoke KEY_ID
 ```
+
+These commands use `data/data.sqlite`. Add `--db PATH` for a different database. See [scripts/README.md](scripts/README.md) for how signing works.
 
 ## Configuration
 
@@ -224,14 +208,14 @@ curl https://api.example.com/health
 
 ```sh
 cd frontend
-npm install
+npm ci
 REACT_APP_API_URL=https://api.example.com npm run build
 ```
 
 Upload `frontend/build/` to any static host and point `ssc.example.com` at it. Two settings matter:
 
 - **Page fallback:** serve `index.html` for unknown paths, or refreshing a page such as `/competitors` returns a 404. With nginx, use `try_files $uri /index.html;`.
-- **Builds run by the host:** use `frontend` as the root directory, `CI=false npm run build` as the build command and `build` as the output directory, and set `REACT_APP_API_URL`. Many hosts set `CI=true`, which turns the project's existing lint warnings into build errors.
+- **Builds run by the host:** use `frontend` as the root directory, `npm run build` as the build command and `build` as the output directory, and set `REACT_APP_API_URL`. Many hosts set `CI=true`, which turns lint warnings into build errors.
 
 ### 5. Enroll the admins
 
@@ -301,7 +285,7 @@ DB_PATH=../data/dev.sqlite python main.py
 
 Run it from `app/`, because the static files are found relative to the current directory. Restart it to pick up code changes.
 
-**Frontend:** `npm start` reloads as you edit, and `npm run build` type-checks and builds for production. `npm test` currently fails: the only test is the unmodified Create React App example.
+**Frontend:** `npm start` reloads as you edit, and `npm run build` type-checks and builds for production. `npm test` runs the tests.
 
 ## API reference
 
@@ -329,5 +313,4 @@ The signature format is documented in `app/admin_auth.py`, and `app/static/admin
 | "Web Crypto needs a secure context" | Open the page over HTTPS or on `localhost`, not a plain HTTP address. |
 | "Key not authorized" when adding a match | The key isn't registered in this database, or it was revoked. |
 | "Timestamp outside allowed window" | Correct the clock on the admin device or server. |
-| `npm ci` fails with a lock file error | `package-lock.json` is slightly out of sync. Use `npm install`. |
 | "Permission denied" or "unable to open database file" on Fedora or RHEL | SELinux may be blocking the volume. Change it to `./data:/data:Z` in `docker-compose.yml`. |

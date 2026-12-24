@@ -6,7 +6,6 @@ import Champions from "../components/Champions";
 import RivalriesChart from "../components/RivalriesChart";
 import StreakChart from "../components/StreakChart";
 import FormChart from "../components/FormChart";
-import RecentEloTrendChart from "../components/RecentEloTrendChart";
 import RecentSessionGames from "../components/RecentSessionGames";
 import EloTrendChart from "../components/EloTrendChart";
 import PerformanceRadar from "../components/PerformanceRadar";

@@ -46,6 +46,11 @@
           <div class="copyrow"><code id="cur-pubkey"></code><button class="secondary" data-copy="cur-pubkey">Copy</button></div>
         </div>
         <p class="hint" id="cur-meta"></p>
+        <div id="handoff" class="hidden">
+          <h2>Register this key</h2>
+          <p class="hint">Send this command to the server admin to run from the repository root. It contains no secrets. If the database is owned by root, they should add <code>sudo</code> in front.</p>
+          <div class="copyrow"><code id="cmd"></code><button class="secondary" data-copy="cmd">Copy</button></div>
+        </div>
         <div class="actions">
           <a href="/add-match"><button type="button">Go to Add Match</button></a>
           <button type="button" class="danger" id="delete-btn">Delete key from this device</button>
@@ -92,7 +97,7 @@
       (record.label ? 'Label: ' + record.label + ' — ' : '') +
       'created ' + new Date(record.createdAt).toLocaleString();
     $('cmd').textContent =
-      'python scripts/register_key.py --key-id ' + record.keyId +
+      'python3 scripts/register_key.py --key-id ' + record.keyId +
       ' --pubkey ' + record.publicKeyB64 +
       ' --label ' + shellQuote(record.label || record.keyId);
     $('handoff').classList.remove('hidden');
