@@ -1,0 +1,7 @@
+node_modules
+build
+coverage
+.env*
+.DS_Store
+# Everything in public/ is published, so keep stray documents out of the site.
+public/**/*.pdf

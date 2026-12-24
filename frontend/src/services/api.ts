@@ -1,6 +1,10 @@
 import { Player, Match, PlayerDetail } from '../types';
 
-const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:8000';
+// In production nginx serves the dashboard and the API from the same address, so
+// relative URLs work on any domain.
+const API_URL =
+  process.env.REACT_APP_API_URL ||
+  (process.env.NODE_ENV === 'production' ? '' : 'http://localhost:8000');
 
 export const fetchLeaderboard = async (): Promise<Player[]> => {
   try {

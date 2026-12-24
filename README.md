@@ -21,7 +21,12 @@ A match tracker and Elo leaderboard for the Stroven Super Cup, a FIFA competitio
 | **Frontend** (`frontend/`): the full dashboard | React 19, TypeScript, Material UI | http://localhost:3000 |
 | **Database** (`data/data.sqlite`): created on first start | SQLite | n/a |
 
-Docker Compose runs the backend only. The frontend is run, built and hosted separately.
+Docker Compose runs everything. In production, nginx serves the built dashboard and forwards API and admin requests to the backend, so the whole site uses one address:
+
+```
+Browser ── HTTPS ── Cloudflare Tunnel ── nginx (web) ──┬── dashboard files
+                                                       └── backend (app) ── SQLite
+```
 
 Anyone can read the data. Recording a match requires a request signed by a registered admin key.
 
@@ -35,10 +40,12 @@ Anyone can read the data. Recording a match requires a request signed by a regis
 │   ├── static/               Admin pages and basic leaderboard
 │   └── Dockerfile
 ├── frontend/                 React dashboard
+│   ├── nginx.conf            Routes requests to the dashboard or backend
 │   ├── public/player-images/ Player photos
 │   └── src/data/playerData.json  Player profiles
 ├── scripts/register_key.py   Registers, lists and revokes admin keys
-├── docker-compose.yml        Runs the backend
+├── docker-compose.yml        Runs the whole site
+├── .env.example              Settings template
 └── recompute_elo_ratings.py  Rebuilds all ratings from match history
 ```
 
@@ -55,12 +62,9 @@ cd stroven-super-cup
 
 **2. Start the backend**
 
-Compose needs a `.env` file to exist, but it can be empty. See [Configuration](#configuration) for what can go in it.
-
 ```sh
 mkdir -p data
-touch .env
-docker compose up -d --build
+docker compose up -d --build app
 ```
 
 Check that it is running:
@@ -115,7 +119,7 @@ These commands use `data/data.sqlite`. Add `--db PATH` for a different database.
 
 ### Backend
 
-Set these in `.env` at the repository root. All are optional. Run `docker compose up -d` after a change.
+Set these in `.env` at the repository root (`cp .env.example .env` to start one). All are optional. Run `docker compose up -d` after a change.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
@@ -124,18 +128,18 @@ Set these in `.env` at the repository root. All are optional. Run `docker compos
 | `SIG_MAX_SKEW_SECONDS` | `300` | Allowed difference between the admin device's clock and the server's |
 | `NONCE_TTL_SECONDS` | `900` | How long used request IDs are remembered to block replays |
 | `LOG_FILE` | unset | Also write logs to this file, for example `/data/app.log` |
-| `APP_HOST` | `0.0.0.0` | Address the server listens on |
-| `APP_PORT` | `8000` | Port inside the container. If you change it, update `ports` in `docker-compose.yml` too. |
+| `COMPOSE_PROFILES` | unset | Set to `tunnel` to start Cloudflare Tunnel |
+| `TUNNEL_TOKEN` | unset | Cloudflare Tunnel token. Keep it secret. |
 
-The websites allowed to call the API are set in code: see `allow_origins` in `app/main.py`. The default is `http://localhost:3000` only.
+Other websites can't call the API from a browser unless they are listed in `allow_origins` in `app/main.py`. It allows the development server, `http://localhost:3000`. The deployed site doesn't need an entry because it shares the backend's address.
 
 ### Frontend
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `REACT_APP_API_URL` | `http://localhost:8000` | Backend address, without a trailing slash |
+| `REACT_APP_API_URL` | `http://localhost:8000` in development, same address as the site in production | Backend address, without a trailing slash. Only needed if you host the two separately. |
 
-This value is baked in when the frontend is built, so rebuild after changing it.
+This value is baked in when the frontend is built.
 
 ## Customize the players
 
@@ -160,66 +164,73 @@ Players without a profile get a default image.
 
 ## Deployment
 
-This setup uses two addresses: `ssc.example.com` for the dashboard and `api.example.com` for the backend. Replace both with your own.
+These steps put the site online from a Raspberry Pi 5 through [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/). The tunnel provides HTTPS and needs no open ports on your router. Any other 64-bit Linux machine works the same way.
 
-Separate addresses are the simplest option because the backend and the built frontend both serve files from `/static`, which conflicts if they share one.
+You need:
 
-### 1. Allow the dashboard to call the API
+- **64-bit** Raspberry Pi OS. Check that `uname -m` prints `aarch64`.
+- [Docker Engine](https://docs.docker.com/engine/install/debian/) with the Compose plugin, and Git.
+- A domain that uses Cloudflare for DNS.
 
-In `app/main.py`, add the dashboard's address:
+### 1. Get the code and data
 
-```python
-allow_origins=["http://localhost:3000", "https://ssc.example.com"],
-```
-
-### 2. Start the backend on your server
-
-Follow steps 1 and 2 of the [quick start](#quick-start) on the server, including the change above. The container restarts automatically after a crash or reboot, as long as Docker itself starts on boot.
-
-If a tunnel or reverse proxy on the same machine will handle public traffic, stop exposing port 8000 to the network by changing `ports` in `docker-compose.yml`:
-
-```yaml
-ports:
-  - "127.0.0.1:8000:8000"
-```
-
-### 3. Put the backend behind HTTPS
-
-HTTPS is required, because browsers won't create or use admin keys without it. Any reverse proxy that forwards `api.example.com` to `http://localhost:8000` works.
-
-To use [Cloudflare Tunnel](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/), you need a domain on Cloudflare and `cloudflared` installed on the server:
+On the Pi:
 
 ```sh
-cloudflared tunnel login
-cloudflared tunnel create ssc
-cloudflared tunnel route dns ssc api.example.com
-cloudflared tunnel run --url http://localhost:8000 ssc
+git clone https://github.com/arulh/stroven-super-cup.git
+cd stroven-super-cup
+mkdir -p data
+cp .env.example .env
 ```
 
-The last command runs in the foreground. Once it works, set `cloudflared` up as a system service so that it survives reboots.
-
-Check it from another device:
+To keep existing matches, copy your database to `data/data.sqlite` now. Stop the old copy of the app first (`docker compose stop`) so that the file is complete. For example, from the old machine:
 
 ```sh
-curl https://api.example.com/health
+scp data/data.sqlite USER@PI_ADDRESS:stroven-super-cup/data/data.sqlite
 ```
 
-### 4. Build and host the frontend
+### 2. Start the site locally
 
 ```sh
-cd frontend
-npm ci
-REACT_APP_API_URL=https://api.example.com npm run build
+docker compose up -d --build
+curl http://localhost:8080/health
+# {"ok":true}
 ```
 
-Upload `frontend/build/` to any static host and point `ssc.example.com` at it. Two settings matter:
+The first build takes a while because the dashboard is compiled on the Pi. Nothing is reachable from other devices yet.
 
-- **Page fallback:** serve `index.html` for unknown paths, or refreshing a page such as `/competitors` returns a 404. With nginx, use `try_files $uri /index.html;`.
-- **Builds run by the host:** use `frontend` as the root directory, `npm run build` as the build command and `build` as the output directory, and set `REACT_APP_API_URL`. Many hosts set `CI=true`, which turns lint warnings into build errors.
+### 3. Create the tunnel
+
+In the Cloudflare dashboard, create a tunnel of type **Cloudflared**. Menu names change from time to time; see [Cloudflare's guide](https://developers.cloudflare.com/cloudflare-one/connections/connect-networks/get-started/create-remote-tunnel/).
+
+1. Copy the token from the install command it shows (the long string starting with `eyJ`). Don't run the command, because Compose runs `cloudflared` for you.
+2. Add a public hostname for the tunnel, such as `ssc.example.com`, with the service type `HTTP` and the URL `web:80`.
+
+### 4. Go live
+
+Edit `.env` on the Pi and set:
+
+```sh
+COMPOSE_PROFILES=tunnel
+TUNNEL_TOKEN=eyJ...
+```
+
+Then start the tunnel and check its log:
+
+```sh
+docker compose up -d
+docker compose logs cloudflared
+```
+
+Open `https://ssc.example.com` from another device. The site restarts by itself after a reboot, as long as Docker starts on boot (`sudo systemctl enable docker`).
 
 ### 5. Enroll the admins
 
-Follow [Set up an admin](#set-up-an-admin) using `https://api.example.com/admin/enroll`, then record matches at `https://api.example.com/add-match`.
+Follow [Set up an admin](#set-up-an-admin) using `https://ssc.example.com/admin/enroll`, then record matches at `https://ssc.example.com/add-match`. Keys created on another address have to be replaced.
+
+### What is public
+
+The leaderboard, match history and everything in `frontend/public/` can be seen by anyone, including player photos. PDF files are left out of the build. The enroll and add-match pages can be opened by anyone, but only registered keys can record matches.
 
 ### Update a deployment
 
@@ -230,7 +241,7 @@ git pull
 docker compose up -d --build
 ```
 
-If the frontend changed, rebuild and upload it again. The backend creates missing tables on startup but does not alter existing ones, so changes to columns in `app/models.py` have to be applied by hand.
+The backend creates missing tables on startup but does not alter existing ones, so changes to columns in `app/models.py` have to be applied by hand.
 
 ## Maintenance
 
@@ -248,7 +259,7 @@ print("saved to data/backup.sqlite")
 PY
 ```
 
-Each run overwrites `data/backup.sqlite`, so copy it somewhere else, ideally off the server.
+Each run overwrites `data/backup.sqlite`, so copy it to another device. This matters on a Raspberry Pi, where SD cards can wear out.
 
 ### Recalculate ratings
 
@@ -308,8 +319,10 @@ The signature format is documented in `app/admin_auth.py`, and `app/static/admin
 
 | Problem | Likely cause and fix |
 | --- | --- |
-| Compose reports that `.env` is not found | Run `touch .env` in the repository root. |
-| The dashboard is empty but the API has data | Check the browser console. A CORS error means the dashboard's address is missing from `allow_origins`. Requests to `localhost:8000` in production mean the frontend was built without `REACT_APP_API_URL`. |
+| `cloudflared` keeps restarting | `TUNNEL_TOKEN` in `.env` is missing or wrong. Check `docker compose logs cloudflared`. |
+| Cloudflare shows a 502 error | The tunnel's service URL must be `http://web:80`, not `localhost`. |
+| The dashboard build is killed on the Pi | It ran out of memory. Close other programs or add swap, then build again. |
+| The dashboard is empty but the API has data | Check the browser console. A CORS error means the dashboard is on a different address from the API and isn't listed in `allow_origins`. |
 | "Web Crypto needs a secure context" | Open the page over HTTPS or on `localhost`, not a plain HTTP address. |
 | "Key not authorized" when adding a match | The key isn't registered in this database, or it was revoked. |
 | "Timestamp outside allowed window" | Correct the clock on the admin device or server. |

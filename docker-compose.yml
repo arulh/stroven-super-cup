@@ -1,10 +1,36 @@
 services:
+  # API and admin pages
   app:
     build: ./app
     container_name: stroven-super-cup
-    env_file: .env
+    environment:
+      DB_PATH: ${DB_PATH:-/data/data.sqlite}
+      ELO_K: ${ELO_K:-32}
+      SIG_MAX_SKEW_SECONDS: ${SIG_MAX_SKEW_SECONDS:-300}
+      NONCE_TTL_SECONDS: ${NONCE_TTL_SECONDS:-900}
+      LOG_FILE: ${LOG_FILE:-}
     volumes:
       - ./data:/data
     ports:
-      - "8000:8000"   # local access; Cloudflare Tunnel will use this
+      - "127.0.0.1:8000:8000"   # this machine only, for development and /docs
+    restart: unless-stopped
+
+  # Dashboard, and the single entry point for all public traffic
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:80"     # this machine only, for checking the site
+    depends_on:
+      - app
+    restart: unless-stopped
+
+  # Public HTTPS access. Starts only when COMPOSE_PROFILES=tunnel is set in .env
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${TUNNEL_TOKEN:-}
+    depends_on:
+      - web
+    profiles: ["tunnel"]
     restart: unless-stopped
