@@ -53,6 +53,10 @@
               <input id="away_score" name="away_score" type="number" min="0" step="1" value="0" required />
             </div>
           </div>
+          <div class="row row-inline">
+            <input id="allow_new_players" name="allow_new_players" type="checkbox" style="width:auto;" />
+            <label for="allow_new_players" style="margin-bottom:0;">One of these is a new player (not a typo of an existing handle)</label>
+          </div>
         </fieldset>
 
         <div class="actions">
@@ -87,7 +91,8 @@
       p1_handle: form.home_handle.value.trim(),
       p2_handle: form.away_handle.value.trim(),
       p1_score: Number(form.home_score.value || 0),
-      p2_score: Number(form.away_score.value || 0)
+      p2_score: Number(form.away_score.value || 0),
+      allow_new_players: form.allow_new_players.checked
     };
 
     try {

@@ -10,12 +10,13 @@ Examples:
     python insert_match.py alice bob 2 2 "2025-09-15"
 """
 
+import os
 import sys
 import sqlite3
 from datetime import datetime
 import subprocess
 
-DB_PATH = "./data/temp.db"
+DB_PATH = os.getenv("DB_PATH", "./data/data.sqlite")
 DEFAULT_KEY_ID = "manual_insert"
 
 def parse_date(date_str):
@@ -37,7 +38,7 @@ def parse_date(date_str):
 
     raise ValueError(f"Could not parse date '{date_str}'. Use format like '2025-09-18 14:30:00' or '2025-09-18'")
 
-def get_or_create_player(cursor, handle):
+def get_or_create_player(cursor, handle, allow_new=False):
     """Get existing player or create new one."""
     handle = handle.lower().strip()
 
@@ -47,6 +48,15 @@ def get_or_create_player(cursor, handle):
     if row:
         return row[0]
 
+    if not allow_new:
+        cursor.execute("SELECT handle FROM players ORDER BY handle")
+        existing = ", ".join(r[0] for r in cursor.fetchall())
+        print(f"❌ Error: '{handle}' is not an existing player handle.")
+        print(f"   Existing handles: {existing}")
+        answer = input(f"   Create '{handle}' as a new player? [y/N] ").strip().lower()
+        if answer != "y":
+            raise ValueError(f"Aborted: '{handle}' not confirmed as a new player (possible typo)")
+
     # Create new player
     cursor.execute("""
         INSERT INTO players (handle, name, current_elo, matches_played, wins, losses, created_at)
@@ -55,7 +65,7 @@ def get_or_create_player(cursor, handle):
 
     return cursor.lastrowid
 
-def insert_match(p1_handle, p2_handle, p1_score, p2_score, played_at_str):
+def insert_match(p1_handle, p2_handle, p1_score, p2_score, played_at_str, allow_new=False):
     """Insert a match into the database."""
     conn = sqlite3.connect(DB_PATH)
     cursor = conn.cursor()
@@ -65,8 +75,8 @@ def insert_match(p1_handle, p2_handle, p1_score, p2_score, played_at_str):
         played_at = parse_date(played_at_str)
 
         # Get or create players
-        p1_id = get_or_create_player(cursor, p1_handle)
-        p2_id = get_or_create_player(cursor, p2_handle)
+        p1_id = get_or_create_player(cursor, p1_handle, allow_new=allow_new)
+        p2_id = get_or_create_player(cursor, p2_handle, allow_new=allow_new)
 
         # Validate players are different
         if p1_id == p2_id:
@@ -119,24 +129,31 @@ def recalculate_ratings():
         return False
 
 def main():
-    if len(sys.argv) != 6:
-        print("Usage: python insert_match.py <player1_handle> <player2_handle> <p1_score> <p2_score> <date>")
+    args = sys.argv[1:]
+    allow_new = "--allow-new" in args
+    if allow_new:
+        args.remove("--allow-new")
+
+    if len(args) != 5:
+        print("Usage: python insert_match.py <player1_handle> <player2_handle> <p1_score> <p2_score> <date> [--allow-new]")
         print("\nExamples:")
         print('  python insert_match.py john jane 3 1 "2025-09-18 14:30:00"')
         print('  python insert_match.py alice bob 2 2 "2025-09-15"')
+        print('  python insert_match.py newperson bob 2 2 "2025-09-15" --allow-new')
         print("\nDate formats supported:")
         print("  - YYYY-MM-DD HH:MM:SS (e.g., 2025-09-18 14:30:00)")
         print("  - YYYY-MM-DD HH:MM (e.g., 2025-09-18 14:30)")
         print("  - YYYY-MM-DD (e.g., 2025-09-18)")
         print("  - MM/DD/YYYY (e.g., 09/18/2025)")
+        print("\n--allow-new skips the confirmation prompt when creating a brand-new player.")
         sys.exit(1)
 
-    p1_handle = sys.argv[1]
-    p2_handle = sys.argv[2]
+    p1_handle = args[0]
+    p2_handle = args[1]
 
     try:
-        p1_score = int(sys.argv[3])
-        p2_score = int(sys.argv[4])
+        p1_score = int(args[2])
+        p2_score = int(args[3])
     except ValueError:
         print("❌ Error: Scores must be integers")
         sys.exit(1)
@@ -145,10 +162,10 @@ def main():
         print("❌ Error: Scores must be non-negative")
         sys.exit(1)
 
-    played_at = sys.argv[5]
+    played_at = args[4]
 
     # Insert the match
-    if insert_match(p1_handle, p2_handle, p1_score, p2_score, played_at):
+    if insert_match(p1_handle, p2_handle, p1_score, p2_score, played_at, allow_new=allow_new):
         # Recalculate all ratings
         if recalculate_ratings():
             print("\n✅ All done! Match inserted and ratings recalculated.")

@@ -4,10 +4,11 @@ Recalculate all ELO ratings from scratch based on match history.
 Run this after modifying matches or players in the database.
 """
 
+import os
 import sqlite3
 from datetime import datetime
 
-DB_PATH = "./data/temp.sqlite"
+DB_PATH = os.getenv("DB_PATH", "./data/data.sqlite")
 ELO_K = 32  # K-factor for ELO calculation
 INITIAL_ELO = 1000.0
 

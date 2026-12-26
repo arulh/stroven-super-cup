@@ -46,6 +46,7 @@ class MatchIn(BaseModel):
     p1_score: int
     p2_score: int
     played_at: datetime = Field(default_factory=datetime.now)
+    allow_new_players: bool = False
 
     @validator("p1_handle", "p2_handle")
     def clean_handle(cls, v):
@@ -308,6 +309,11 @@ async def create_match_signed(request: Request):
         def get_or_create(handle: str):
             p = db.query(Player).filter(Player.handle == handle).first()
             if not p:
+                if not data.allow_new_players:
+                    raise HTTPException(
+                        status_code=422,
+                        detail=f"Unknown player handle '{handle}' — check for a typo, or pass allow_new_players=true to create a new player",
+                    )
                 p = Player(handle=handle, name=handle)
                 db.add(p)
                 db.flush()
