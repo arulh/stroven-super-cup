@@ -50,6 +50,14 @@
           <a href="/add-match"><button type="button">Go to Add Match</button></a>
           <button type="button" class="danger" id="delete-btn">Delete key from this device</button>
         </div>
+
+        <div id="handoff" class="hidden">
+          <h2>Register this key on the server</h2>
+          <p class="hint">Send this command to whoever runs the server, so they can add this key to <code>api_keys</code>.</p>
+          <div class="field">
+            <div class="copyrow"><code id="cmd"></code><button class="secondary" data-copy="cmd">Copy</button></div>
+          </div>
+        </div>
       </div>
 
       <div id="generate">
